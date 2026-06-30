@@ -1,0 +1,261 @@
+<Window x:Class="StarBuddy.ContractEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Contract"
+        Width="660" SizeToContent="Height"
+        MinWidth="600" MaxHeight="820"
+        WindowStartupLocation="CenterOwner"
+        Topmost="True" ShowInTaskbar="False"
+        Background="#FF0E1622" Foreground="#FFCCDDEE"
+        FontFamily="Consolas" ResizeMode="CanResizeWithGrip">
+
+    <Window.Resources>
+        <!-- Field label -->
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FF8899AA"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+        </Style>
+
+        <!-- Dark text box -->
+        <Style x:Key="DarkTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#FF18222F"/>
+            <Setter Property="Foreground" Value="#FFEEF4FF"/>
+            <Setter Property="CaretBrush" Value="#FFEEF4FF"/>
+            <Setter Property="BorderBrush" Value="#33558ACC"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="5,3"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FF4A90D9"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Buttons -->
+        <Style x:Key="DialogButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#FFCCDDEE"/>
+            <Setter Property="Background" Value="#FF2A3340"/>
+            <Setter Property="BorderBrush" Value="#55667788"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FF36404E"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="GoButton" TargetType="Button" BasedOn="{StaticResource DialogButton}">
+            <Setter Property="Foreground" Value="#FFD6FFE7"/>
+            <Setter Property="Background" Value="#FF1E5C3A"/>
+            <Setter Property="BorderBrush" Value="#FF44FF88"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FF257044"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SmallDanger" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#FFFFD6D6"/>
+            <Setter Property="Background" Value="#FF5C2222"/>
+            <Setter Property="BorderBrush" Value="#FFD96A6A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Content" Value="✕"/>
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="0,2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Default (light) ComboBox chrome with dark text — reliably readable without
+             templating the whole control. -->
+        <Style x:Key="DarkCombo" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#FF1A1A1A"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title + (when opened on a parse failure) a banner naming what couldn't be read -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="EDIT CONTRACT" Style="{StaticResource SectionHeader}" FontSize="12"/>
+            <Border x:Name="MissingBanner" Visibility="Collapsed"
+                    Background="#33D9A441" BorderBrush="#FFD9A441" BorderThickness="1"
+                    CornerRadius="3" Padding="8,5" Margin="0,8,0,0">
+                <TextBlock x:Name="MissingText" Foreground="#FFFFE0A8"
+                           FontSize="11" TextWrapping="Wrap"/>
+            </Border>
+        </StackPanel>
+
+        <!-- Top fields -->
+        <Grid Grid.Row="1" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Name"      Style="{StaticResource FieldLabel}"/>
+            <TextBox   Grid.Row="0" Grid.Column="1" x:Name="TitleBox"    Style="{StaticResource DarkTextBox}" Margin="0,0,0,6"
+                       ToolTip="Contract name as shown in-game, e.g. Senior Rank - Large Cargo Haul"/>
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Category"  Style="{StaticResource FieldLabel}"/>
+            <TextBox   Grid.Row="1" Grid.Column="1" x:Name="CategoryBox" Style="{StaticResource DarkTextBox}" Margin="0,0,0,6"
+                       ToolTip="Contract type (optional), e.g. HAULING - PLANETARY"/>
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Faction"   Style="{StaticResource FieldLabel}"/>
+            <TextBox   Grid.Row="2" Grid.Column="1" x:Name="FactionBox"  Style="{StaticResource DarkTextBox}" Margin="0,0,0,6"
+                       ToolTip="Issuing company/faction (optional), e.g. Covalex"/>
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Reward"    Style="{StaticResource FieldLabel}"/>
+            <TextBox   Grid.Row="3" Grid.Column="1" x:Name="RewardBox"   Style="{StaticResource DarkTextBox}" Margin="0,0,0,6"
+                       ToolTip="Payout in aUEC, e.g. 84,000"/>
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Expires"   Style="{StaticResource FieldLabel}"/>
+            <TextBox   Grid.Row="4" Grid.Column="1" x:Name="ExpiryBox"   Style="{StaticResource DarkTextBox}"
+                       ToolTip="Time left (optional), e.g. 2h 3m"/>
+        </Grid>
+
+        <!-- Objectives header + add -->
+        <Grid Grid.Row="2" Margin="0,0,0,6">
+            <TextBlock Text="OBJECTIVES" Style="{StaticResource SectionHeader}" HorizontalAlignment="Left"/>
+            <Button Content="+ Add" Style="{StaticResource DialogButton}" Padding="10,3"
+                    HorizontalAlignment="Right" Click="AddObjective_Click"/>
+        </Grid>
+
+        <!-- Objectives list -->
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" MaxHeight="420">
+            <ItemsControl x:Name="ObjectivesList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="#FF13202F" BorderBrush="#22558ACC" BorderThickness="1"
+                                CornerRadius="4" Padding="8" Margin="0,0,0,6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Row 0: action + delete -->
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Action"
+                                           Style="{StaticResource FieldLabel}"/>
+                                <Grid Grid.Row="0" Grid.Column="1">
+                                    <ComboBox Width="120" HorizontalAlignment="Left"
+                                              Style="{StaticResource DarkCombo}"
+                                              ItemsSource="{Binding ActionOptions}"
+                                              SelectedItem="{Binding Action, Mode=TwoWay}"
+                                              ToolTip="Collect = pick the cargo up here; Deliver = drop it off here"/>
+                                    <Button Style="{StaticResource SmallDanger}" HorizontalAlignment="Right"
+                                            ToolTip="Delete this objective"
+                                            Click="DeleteObjective_Click"/>
+                                </Grid>
+
+                                <!-- Row 1: amount (collected / required / unit) -->
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Amount"
+                                           Style="{StaticResource FieldLabel}" Margin="0,6,8,0"/>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,6,0,0">
+                                    <TextBlock Text="collected" Style="{StaticResource FieldLabel}"
+                                               ToolTip="How much you've collected/delivered so far (usually 0)"/>
+                                    <TextBox Text="{Binding Done, Mode=TwoWay}" Width="48" Margin="4,0,0,0"
+                                             Style="{StaticResource DarkTextBox}"
+                                             HorizontalContentAlignment="Center"
+                                             ToolTip="How much you've collected/delivered so far (usually 0)"/>
+                                    <TextBlock Text="of required" Style="{StaticResource FieldLabel}" Margin="10,0,4,0"
+                                               ToolTip="Total amount this objective requires"/>
+                                    <TextBox Text="{Binding Total, Mode=TwoWay}" Width="48"
+                                             Style="{StaticResource DarkTextBox}"
+                                             HorizontalContentAlignment="Center"
+                                             ToolTip="Total amount this objective requires"/>
+                                    <TextBlock Text="unit" Style="{StaticResource FieldLabel}" Margin="12,0,4,0"
+                                               ToolTip="Unit of measure, e.g. SCU"/>
+                                    <TextBox Text="{Binding Unit, Mode=TwoWay}" Width="52"
+                                             Style="{StaticResource DarkTextBox}"
+                                             HorizontalContentAlignment="Center"
+                                             ToolTip="Unit of measure, e.g. SCU"/>
+                                </StackPanel>
+
+                                <!-- Row 2: commodity -->
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Commodity"
+                                           Style="{StaticResource FieldLabel}" Margin="0,6,8,0"/>
+                                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Commodity, Mode=TwoWay}"
+                                         Style="{StaticResource DarkTextBox}" Margin="0,6,0,0"
+                                         ToolTip="What's being hauled, e.g. Waste"/>
+
+                                <!-- Row 3: location -->
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Location"
+                                           Style="{StaticResource FieldLabel}" Margin="0,6,8,0"/>
+                                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Location, Mode=TwoWay}"
+                                         Style="{StaticResource DarkTextBox}" Margin="0,6,0,0"
+                                         ToolTip="Station or landing zone, e.g. Port Tressler"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- Footer buttons -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Cancel" Style="{StaticResource DialogButton}" Click="Cancel_Click"/>
+            <Button Content="Save"   Style="{StaticResource GoButton}"     Click="Save_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

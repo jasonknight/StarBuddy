@@ -1,0 +1,2212 @@
+<Window x:Class="StarBuddy.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:StarBuddy.Controls"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Title="StarBuddy Overlay">
+
+    <Window.Resources>
+        <!-- Maps the stop-breakdown toggle's IsChecked to the detail panel's visibility. -->
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Shared HUD button: solid fill, rounded, padded, with hover/press states. -->
+        <Style x:Key="HudButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#FFDCE8F7"/>
+            <Setter Property="Background" Value="#FF1E3A5F"/>
+            <Setter Property="BorderBrush" Value="#FF4A90D9"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="bd"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" BlurRadius="6" ShadowDepth="1" Opacity="0.5"/>
+                                </Border.Effect>
+                            </Border>
+                            <!-- Neutral overlay brightens/darkens any base colour for hover/press. -->
+                            <Border x:Name="overlay" CornerRadius="4" Background="White" Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="overlay" Property="Opacity" Value="0.12"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="overlay" Property="Background" Value="Black"/>
+                                <Setter TargetName="overlay" Property="Opacity" Value="0.20"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Green accent variant: route finder / "go" actions. -->
+        <Style x:Key="HudButtonGo" TargetType="Button" BasedOn="{StaticResource HudButton}">
+            <Setter Property="Foreground" Value="#FFD6FFE7"/>
+            <Setter Property="Background" Value="#FF1E5C3A"/>
+            <Setter Property="BorderBrush" Value="#FF44FF88"/>
+        </Style>
+
+        <!-- Red accent variant: close / destructive actions. -->
+        <Style x:Key="HudButtonDanger" TargetType="Button" BasedOn="{StaticResource HudButton}">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Foreground" Value="#FFFFD6D6"/>
+            <Setter Property="Background" Value="#FF5C2222"/>
+            <Setter Property="BorderBrush" Value="#FFD96A6A"/>
+        </Style>
+
+        <!-- Neutral chevron toggle: rolls a section (or the whole panel) up/down. -->
+        <Style x:Key="HudToggle" TargetType="Button" BasedOn="{StaticResource HudButton}">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="11,4"/>
+            <Setter Property="Background" Value="#FF15263D"/>
+            <Setter Property="BorderBrush" Value="#554A90D9"/>
+        </Style>
+
+        <!-- Borderless tick toggle for the route-chain "accepted" check (DataContext
+             is a RouteContract; the glyph/colour come from a DataTrigger on IsAccepted). -->
+        <Style x:Key="ChainCheck" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Borderless toggle wrapping a whole stop row (DataContext is a RouteNode):
+             clicking anywhere on the row reveals/hides the per-contract/commodity breakdown
+             beneath the stop. Looks like the plain row; a ▸/▾ caret by the name hints it's
+             expandable. When the stop has nothing to break down it goes inert (no caret, no
+             hand cursor) so a click falls through to the row's own behaviour (HUD drag on the
+             pinned chain, pin-route on a Find Routes card). -->
+        <Style x:Key="StopExpandToggle" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" Padding="0">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasBreakdown}" Value="False">
+                    <Setter Property="Cursor" Value="Arrow"/>
+                    <Setter Property="IsHitTestVisible" Value="False"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Borderless "view saved grab" icon for a route-chain contract (DataContext
+             is a RouteContract). Hidden unless a reference grab was saved (HasGrab);
+             clicking opens the full-screen grab viewer. -->
+        <Style x:Key="GrabIconButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Segoe UI Emoji"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Content" Value="🖼"/>
+            <Setter Property="Foreground" Value="#FF8CC0FF"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasGrab}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#FFD6ECFF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Borderless wrapper that turns a route-chain contract name into a clickable
+             link (opens the edit form). Transparent template, hand cursor; the inner
+             TextBlock keeps its own colour/strikethrough triggers. -->
+        <Style x:Key="ContractLinkButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- "Done" toggle for a route-chain contract: grey by default, green when
+             IsComplete. Content is set by the style so the DataTrigger can swap it. -->
+        <Style x:Key="ChainDoneButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Content" Value="Done"/>
+            <Setter Property="Foreground" Value="#FF99A8B8"/>
+            <Setter Property="Background" Value="#FF2A3340"/>
+            <Setter Property="BorderBrush" Value="#55667788"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsComplete}" Value="True">
+                    <Setter Property="Content"     Value="✓ Done"/>
+                    <Setter Property="Foreground"  Value="#FFD6FFE7"/>
+                    <Setter Property="Background"  Value="#FF1E5C3A"/>
+                    <Setter Property="BorderBrush" Value="#FF44FF88"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- "Collected" (C) toggle for a route-chain contract (DataContext is a
+             RouteContract). A green-outlined "C" by default; once collected it fills solid
+             green with a ✓. Marking it switches the contract in the accepted panel from
+             its pickup leg to its delivery leg. -->
+        <Style x:Key="ChainCollectButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Content" Value="C"/>
+            <Setter Property="Foreground" Value="#FF8CFFC0"/>
+            <Setter Property="Background" Value="#FF1E3A2C"/>
+            <Setter Property="BorderBrush" Value="#FF44FF88"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCollected}" Value="True">
+                    <Setter Property="Content"     Value="✓ C"/>
+                    <Setter Property="Foreground"  Value="#FF0A1A10"/>
+                    <Setter Property="Background"  Value="#FF44FF88"/>
+                    <Setter Property="BorderBrush" Value="#FF44FF88"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- "Remove from route" toggle for a route-chain contract (DataContext is a
+             RouteContract). A red ✕ by default; once removed it becomes a green ↺ restore.
+             Clicking strikes the contract through and re-plans the chain without it. -->
+        <Style x:Key="ChainRemoveButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Content" Value="✕"/>
+            <Setter Property="Foreground" Value="#FFFFD6D6"/>
+            <Setter Property="Background" Value="#FF5C2222"/>
+            <Setter Property="BorderBrush" Value="#FFD96A6A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRemoved}" Value="True">
+                    <Setter Property="Content"     Value="↺"/>
+                    <Setter Property="Foreground"  Value="#FFD6FFE7"/>
+                    <Setter Property="Background"  Value="#FF1E5C3A"/>
+                    <Setter Property="BorderBrush" Value="#FF44FF88"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- "Done" fold toggle for an accepted-list stop (DataContext is a
+             LocationGroup): grey by default, green when Done, where the stop's
+             commodities are collapsed to just the location name + this toggle. -->
+        <Style x:Key="StopDoneButton" TargetType="Button" BasedOn="{StaticResource ChainDoneButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Done}" Value="True">
+                    <Setter Property="Content"     Value="✓ Done"/>
+                    <Setter Property="Foreground"  Value="#FFD6FFE7"/>
+                    <Setter Property="Background"  Value="#FF1E5C3A"/>
+                    <Setter Property="BorderBrush" Value="#FF44FF88"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ── Reusable route-chain pieces (shared by the Route Finder cards and
+             the pinned chain on the HUD). DataContext is a RouteCluster. ── -->
+
+        <DataTemplate x:Key="ChainHeader">
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="#FF1E5C3A" CornerRadius="3"
+                        Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding RankLabel, Mode=OneWay}"
+                               FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                               Foreground="#FF8CFFC0"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <!-- Super-cluster / perfect-loop badge (blank → hidden) -->
+                    <Border CornerRadius="3" Padding="5,0" Margin="0,0,0,2" HorizontalAlignment="Left">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Super">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Setter Property="Background" Value="#FF234B73"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Kind}" Value="PerfectLoop">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Setter Property="Background" Value="#FF6E5A1E"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding Badge, Mode=OneWay}"
+                                   FontFamily="Consolas" FontSize="8" FontWeight="Bold"
+                                   Foreground="#FFEEFFF4"/>
+                    </Border>
+                    <TextBlock FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                               TextWrapping="Wrap">
+                        <Run Text="{Binding SummaryLabel, Mode=OneWay}" Foreground="#FFEEFFF4"/><Run
+                             Text="{Binding CargoLabel, Mode=OneWay}">
+                            <Run.Style>
+                                <Style TargetType="Run">
+                                    <Setter Property="Foreground" Value="#FFEEFFF4"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding OverCapacity}" Value="True">
+                                            <Setter Property="Foreground" Value="#FFFF5C5C"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Run.Style>
+                        </Run>
+                    </TextBlock>
+                    <TextBlock Text="exceeds ship capacity — won't fit in one trip"
+                               FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                               Foreground="#FFFF5C5C" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding OverCapacity}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding DensityLabel, Mode=OneWay}"
+                               FontFamily="Consolas" FontSize="10" Foreground="#FF667788"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding TotalRewardLabel, Mode=OneWay}"
+                           FontFamily="Consolas" FontSize="12" FontWeight="Bold"
+                           Foreground="#FF7FD17F" VerticalAlignment="Center"/>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ChainGraph">
+            <Border Width="300" Height="300" Background="#1A000000"
+                    BorderBrush="#22000000" BorderThickness="1" CornerRadius="4">
+                <Grid>
+                    <!-- Edges (drawn first, under the nodes) -->
+                    <ItemsControl ItemsSource="{Binding Edges}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Line X1="{Binding X1}" Y1="{Binding Y1}"
+                                      X2="{Binding X2}" Y2="{Binding Y2}"
+                                      Stroke="#6644FF88" StrokeThickness="1.5"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Nodes (numbered circles) -->
+                    <ItemsControl ItemsSource="{Binding Layout}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Canvas.Left" Value="{Binding MarkerLeft}"/>
+                                <Setter Property="Canvas.Top"  Value="{Binding MarkerTop}"/>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="{Binding Diameter}" Height="{Binding Diameter}">
+                                    <Ellipse Stroke="#FFDDE8F0" StrokeThickness="1.5">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#FF1E5C3A"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Role}" Value="Collect">
+                                                        <Setter Property="Fill" Value="#FF234B73"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Role}" Value="Deliver">
+                                                        <Setter Property="Fill" Value="#FF6E5A1E"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="{Binding Index}"
+                                               Foreground="#FFEEFFF4"
+                                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- Title lives in the pinned chain's collapsible STOPS subpanel header, not here. -->
+        <DataTemplate x:Key="ChainStops">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Layout}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,2">
+                                <!-- Whole row is the expand toggle; starts expanded, click to collapse -->
+                                <ToggleButton x:Name="StopToggle"
+                                              IsChecked="True"
+                                              Style="{StaticResource StopExpandToggle}"
+                                              ToolTip="Show what to collect / deliver here">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0"
+                                                Width="18" Height="18"
+                                                BorderBrush="#FFDDE8F0" BorderThickness="1"
+                                                CornerRadius="9"
+                                                Margin="0,0,6,0">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#FF1E5C3A"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Role}" Value="Collect">
+                                                            <Setter Property="Background" Value="#FF234B73"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Role}" Value="Deliver">
+                                                            <Setter Property="Background" Value="#FF6E5A1E"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding Index, Mode=OneWay}"
+                                                       Foreground="#FFEEFFF4"
+                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding NameLabel, Mode=OneWay}"
+                                                   FontFamily="Consolas" FontSize="11"
+                                                   Foreground="#FFCCDDEE"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"/>
+                                        <!-- Expand caret, right after the name -->
+                                        <TextBlock Grid.Column="2" FontFamily="Consolas" FontSize="8"
+                                                   Foreground="#FF8899AA"
+                                                   VerticalAlignment="Center" Margin="5,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="▸"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasBreakdown}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=StopToggle}" Value="True">
+                                                            <Setter Property="Text" Value="▾"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <!-- Role + SCU figure (plain text; the whole row toggles) -->
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                                    VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding Role, Mode=OneWay}"
+                                                       FontFamily="Consolas" FontSize="9"
+                                                       Foreground="#FF8899AA"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding ScuLabel, Mode=OneWay}"
+                                                       FontFamily="Consolas" FontSize="9"
+                                                       Foreground="#FFBBC8D8"
+                                                       VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </ToggleButton>
+
+                                <!-- Indented per-contract/commodity breakdown, revealed by the toggle.
+                                     Bound to VisibleBreakdown so Done contracts' commodity lines fold away. -->
+                                <ItemsControl ItemsSource="{Binding VisibleBreakdown}"
+                                              Margin="24,2,0,3"
+                                              Visibility="{Binding IsChecked, ElementName=StopToggle, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,1">
+                                                <TextBlock Text="{Binding Verb, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="11"
+                                                           Foreground="#FF8899AA" Width="54"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding AmountLabel, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="11"
+                                                           Foreground="#FFBBC8D8"
+                                                           Width="42" TextAlignment="Right"
+                                                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <!-- Commodity name: click to slide out the SCU box breakdown -->
+                                                <Button Style="{StaticResource ContractLinkButton}"
+                                                        ToolTip="Show SCU box breakdown (÷4 ÷8 ÷16 ÷32)"
+                                                        Click="Commodity_Click">
+                                                    <TextBlock Text="{Binding Commodity, Mode=OneWay}"
+                                                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                                               Foreground="{Binding ColorBrush, Mode=OneWay}"
+                                                               VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=Button}, Path=IsMouseOver}" Value="True">
+                                                                        <Setter Property="TextDecorations" Value="Underline"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Button>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Dotted variant of ChainStops, used only by the Route Finder cards: each
+             stop row gets a column of coloured dots, one per contract touching the
+             stop, in the same colours as the card's contract list — so you can see at
+             a glance which contracts are involved at each stop. -->
+        <DataTemplate x:Key="ChainStopsDotted">
+            <StackPanel>
+                <TextBlock Text="STOPS — IN VISIT ORDER"
+                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                           Foreground="#FF44FF88" Margin="0,0,0,3"/>
+                <!-- SharedSizeScope: the SCU and dots columns size to their widest row
+                     and so line up vertically across every stop, with their content
+                     left-justified inside. Columns: number · location · SCU · dot. -->
+                <ItemsControl ItemsSource="{Binding Layout}" Grid.IsSharedSizeScope="True">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,2">
+                                <!-- Whole row is the expand toggle -->
+                                <ToggleButton x:Name="StopToggleDotted"
+                                              Style="{StaticResource StopExpandToggle}"
+                                              ToolTip="Show what to collect / deliver here">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="ScuCol"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="DotsCol"/>
+                                        </Grid.ColumnDefinitions>
+                                        <!-- Step number (role-coloured) -->
+                                        <Border Grid.Column="0"
+                                                Width="18" Height="18"
+                                                BorderBrush="#FFDDE8F0" BorderThickness="1"
+                                                CornerRadius="9"
+                                                Margin="0,0,6,0">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#FF1E5C3A"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Role}" Value="Collect">
+                                                            <Setter Property="Background" Value="#FF234B73"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Role}" Value="Deliver">
+                                                            <Setter Property="Background" Value="#FF6E5A1E"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding Index, Mode=OneWay}"
+                                                       Foreground="#FFEEFFF4"
+                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"/>
+                                        </Border>
+                                        <!-- Location name -->
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding NameLabel, Mode=OneWay}"
+                                                   FontFamily="Consolas" FontSize="11"
+                                                   Foreground="#FFCCDDEE"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0"/>
+                                        <!-- Expand caret, right after the name -->
+                                        <TextBlock Grid.Column="2" FontFamily="Consolas" FontSize="8"
+                                                   Foreground="#FF8899AA"
+                                                   VerticalAlignment="Center" Margin="0,0,10,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="▸"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasBreakdown}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=StopToggleDotted}" Value="True">
+                                                            <Setter Property="Text" Value="▾"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <!-- SCU figures (collected/delivered/aboard), left-justified -->
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding ScuLabel, Mode=OneWay}"
+                                                   FontFamily="Consolas" FontSize="9"
+                                                   Foreground="#FFBBC8D8"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                   Margin="0,0,10,0"/>
+                                        <!-- Coloured dots: one per contract collected by this stop,
+                                             left-justified in its own column -->
+                                        <ItemsControl Grid.Column="4"
+                                                      ItemsSource="{Binding ContractBrushes, Mode=OneWay}"
+                                                      HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" MaxWidth="60"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Ellipse Width="8" Height="8" Margin="1"
+                                                             Fill="{Binding}"
+                                                             Stroke="#55000000" StrokeThickness="0.5"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </ToggleButton>
+
+                                <!-- Indented per-contract/commodity breakdown, revealed by the toggle -->
+                                <ItemsControl ItemsSource="{Binding Breakdown}"
+                                              Margin="24,2,0,3"
+                                              Visibility="{Binding IsChecked, ElementName=StopToggleDotted, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,1">
+                                                <TextBlock Text="{Binding Verb, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="9"
+                                                           Foreground="#FF8899AA" Width="42"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding ScuLabel, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="9"
+                                                           Foreground="#FFBBC8D8"
+                                                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding Commodity, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                                           Foreground="{Binding ColorBrush, Mode=OneWay}"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Contract, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="9"
+                                                           Foreground="#FF66788A"
+                                                           VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Compact indented line under a contract's name (its commodities, or its
+             drop-off stops). Self-hides when its bound text is empty. -->
+        <Style x:Key="CargoSubLine" TargetType="TextBlock">
+            <Setter Property="FontFamily"   Value="Consolas"/>
+            <Setter Property="FontSize"     Value="10"/>
+            <Setter Property="Margin"       Value="12,0,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Contracts grouped by pickup location: a plain location header with the
+             contracts collected there listed (colour-coded) and indented beneath. -->
+        <DataTemplate x:Key="ChainContracts">
+            <StackPanel>
+                <TextBlock Text="CONTRACTS"
+                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                           Foreground="#FFFFE066" Margin="0,0,0,3"/>
+                <ItemsControl ItemsSource="{Binding ContractsByLocation}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,5">
+                                <!-- Location header (plain) -->
+                                <TextBlock Text="{Binding LocationLabel, Mode=OneWay}"
+                                           FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                           Foreground="#FFCCD6E6" TextWrapping="Wrap"/>
+                                <!-- Contracts collected here (colour-coded), indented -->
+                                <ItemsControl ItemsSource="{Binding Contracts}" Margin="12,1,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,3">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Style="{StaticResource GrabIconButton}"
+                                                            Margin="0,0,5,0" VerticalAlignment="Top"
+                                                            ToolTip="View the saved screen grab this contract was parsed from"
+                                                            Click="ContractGrab_Click"/>
+                                                    <TextBlock Text="{Binding Name, Mode=OneWay}"
+                                                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                                               Foreground="{Binding ColorBrush, Mode=OneWay}"
+                                                               TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <!-- SCU + reward on their own line (the name row is full of buttons) -->
+                                                <TextBlock Style="{StaticResource CargoSubLine}"
+                                                           Text="{Binding StatsLabel, Mode=OneWay}"
+                                                           Foreground="#FFD8E0EA" FontWeight="Bold"/>
+                                                <TextBlock Style="{StaticResource CargoSubLine}"
+                                                           Text="{Binding CommoditiesLabel, Mode=OneWay}"
+                                                           Foreground="{Binding ColorBrush, Mode=OneWay}" Opacity="0.8"/>
+                                                <TextBlock Style="{StaticResource CargoSubLine}"
+                                                           Text="{Binding DeliveriesLabel, Mode=OneWay}"
+                                                           Foreground="#FFAAB6C6"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Editable variant of ChainContracts used only by the pinned chain: each
+             contract gets an "accepted" tick toggle on the left and a "Done" toggle
+             on the right. Marking Done strikes the name and hides the contract from
+             the accepted panel. -->
+        <!-- Title lives in the pinned chain's collapsible CONTRACTS subpanel header, not here. -->
+        <DataTemplate x:Key="ChainContractsEditable">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding ContractsByLocation}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,6">
+                                <!-- Location header (plain) -->
+                                <TextBlock Text="{Binding LocationLabel, Mode=OneWay}"
+                                           FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                           Foreground="#FFCCD6E6" TextWrapping="Wrap"
+                                           Margin="0,0,0,2"/>
+                                <!-- Contracts collected here, each with its toggles -->
+                                <ItemsControl ItemsSource="{Binding Contracts}" Margin="12,0,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- Accepted tick (auto-set on an Accepted-tab grab; also tappable) -->
+                                                <Button Grid.Column="0" Style="{StaticResource ChainCheck}"
+                                                        VerticalAlignment="Top" Margin="0,0,6,0"
+                                                        ToolTip="Toggle accepted"
+                                                        Click="ContractAccepted_Click">
+                                                    <TextBlock>
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text"       Value="○"/>
+                                                                <Setter Property="Foreground" Value="#FF556677"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsAccepted}" Value="True">
+                                                                        <Setter Property="Text"       Value="✓"/>
+                                                                        <Setter Property="Foreground" Value="#FF44FF88"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Button>
+
+                                                <!-- Name + reward, with compact cargo + drop-off lines beneath -->
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="StackPanel">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsComplete}" Value="True">
+                                                                    <Setter Property="Opacity" Value="0.45"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsRemoved}" Value="True">
+                                                                    <Setter Property="Opacity" Value="0.4"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </StackPanel.Style>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Style="{StaticResource GrabIconButton}"
+                                                                Margin="0,0,5,0" VerticalAlignment="Top"
+                                                                ToolTip="View the saved screen grab this contract was parsed from"
+                                                                Click="ContractGrab_Click"/>
+                                                        <Button Style="{StaticResource ContractLinkButton}"
+                                                                ToolTip="Edit contract · correct OCR mistakes (name, reward, commodities, locations)"
+                                                                Click="ContractEdit_Click">
+                                                            <TextBlock Text="{Binding Name, Mode=OneWay}"
+                                                                       FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                                                       Foreground="{Binding ColorBrush, Mode=OneWay}"
+                                                                       TextWrapping="Wrap">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsComplete}" Value="True">
+                                                                                <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsRemoved}" Value="True">
+                                                                                <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                                            </DataTrigger>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="TextDecorations" Value="Underline"/>
+                                                                            </Trigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Button>
+                                                    </StackPanel>
+                                                    <!-- SCU + reward on their own line (the name row is full of buttons) -->
+                                                    <TextBlock Style="{StaticResource CargoSubLine}"
+                                                               Text="{Binding StatsLabel, Mode=OneWay}"
+                                                               Foreground="#FFD8E0EA" FontWeight="Bold"/>
+                                                    <TextBlock Style="{StaticResource CargoSubLine}"
+                                                               Text="{Binding CommoditiesLabel, Mode=OneWay}"
+                                                               Foreground="{Binding ColorBrush, Mode=OneWay}" Opacity="0.8"/>
+                                                    <TextBlock Style="{StaticResource CargoSubLine}"
+                                                               Text="{Binding DeliveriesLabel, Mode=OneWay}"
+                                                               Foreground="#FFAAB6C6"/>
+                                                </StackPanel>
+
+                                                <!-- Collected toggle: switches the accepted panel from this contract's pickup leg to its delivery leg -->
+                                                <Button Grid.Column="2" Style="{StaticResource ChainCollectButton}"
+                                                        VerticalAlignment="Top" Margin="6,0,0,0"
+                                                        ToolTip="Mark collected · the accepted panel switches from this contract's pickups to its deliveries (click again to undo)"
+                                                        Click="ContractCollected_Click"/>
+
+                                                <!-- Remove-from-route toggle: strike through + re-plan without it -->
+                                                <Button Grid.Column="3" Style="{StaticResource ChainRemoveButton}"
+                                                        VerticalAlignment="Top" Margin="6,0,0,0"
+                                                        ToolTip="Remove from this route · re-plans the chain without it (click again to restore)"
+                                                        Click="ContractRemove_Click"/>
+
+                                                <!-- Done toggle -->
+                                                <Button Grid.Column="4" Style="{StaticResource ChainDoneButton}"
+                                                        VerticalAlignment="Top" Margin="6,0,0,0"
+                                                        ToolTip="Mark contract done · hides it from the accepted panel"
+                                                        Click="ContractDone_Click"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <!-- ── ROUTE FINDER (full-screen overlay; sits behind the HUD so the
+             HUD's toggle button stays clickable) ── -->
+        <Border x:Name="RouteOverlay" Visibility="Collapsed" Background="#F00A1020">
+            <DockPanel Margin="28,24,28,24">
+
+                <!-- Header bar -->
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="★ ROUTE FINDER"
+                                   FontFamily="Consolas" FontSize="16" FontWeight="Bold"
+                                   Foreground="#FF44FF88"/>
+                        <TextBlock x:Name="RouteCountText"
+                                   FontFamily="Consolas" FontSize="12"
+                                   Foreground="#FF8899AA"
+                                   Margin="12,0,0,0" VerticalAlignment="Bottom" Padding="0,0,0,2"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="⟳ Regen"
+                                Style="{StaticResource HudButtonGo}"
+                                Margin="0,0,8,0"
+                                ToolTip="Recompute routes from the current contracts, ship and filters. This is the only thing that regenerates — routes never refresh on their own, so a generated set stays put as a record."
+                                Click="RegenBtn_Click"/>
+                        <Button Content="✕ Hide Routes"
+                                Style="{StaticResource HudButtonDanger}"
+                                Click="CloseRoutes_Click"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Top"
+                           Text="grouped by pickup · ordered by most crossover"
+                           FontFamily="Consolas" FontSize="11"
+                           Foreground="#FF556677"
+                           Margin="0,0,0,12"/>
+
+                <!-- Busy indicator while clustering runs off the UI thread -->
+                <StackPanel x:Name="RouteBusyPanel" DockPanel.Dock="Top"
+                            Visibility="Collapsed" Margin="0,0,0,12">
+                    <TextBlock Text="Finding routes…"
+                               FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                               Foreground="#FF44FF88" Margin="0,0,0,6"/>
+                    <ProgressBar IsIndeterminate="True" Height="4"
+                                 Background="#22FFFFFF" Foreground="#FF44FF88"
+                                 BorderThickness="0"/>
+                </StackPanel>
+
+                <TextBlock x:Name="RouteEmptyText" DockPanel.Dock="Top"
+                           Text="No clusters yet — grab more contract screens, then try again."
+                           FontFamily="Consolas" FontSize="13"
+                           Foreground="#FF8899AA"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Margin="0,0,0,8"/>
+
+                <!-- Tiled cluster cards, scroll vertically if they overflow -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="RouteList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <!-- Two equal columns, each flowing vertically on its own
+                                     so short cards don't inherit a tall neighbour's height -->
+                                <controls:MasonryPanel Columns="2"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <!-- One card per location cluster — click to pin it as the route chain -->
+                                <Border Background="#22123A28"
+                                        BorderBrush="#3344FF88"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="14,12"
+                                        Margin="0,0,14,14"
+                                        VerticalAlignment="Top"
+                                        Cursor="Hand"
+                                        MouseLeftButtonUp="RouteCard_Click">
+                                    <StackPanel>
+                                        <!-- Cluster header: rank badge + summary + total reward -->
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChainHeader}"/>
+
+                                        <!-- Body: graph on the left, stops + contracts on the right -->
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Grid.Column="0" Content="{Binding}"
+                                                            ContentTemplate="{StaticResource ChainGraph}"
+                                                            Margin="0,0,14,0" VerticalAlignment="Top"/>
+                                            <StackPanel Grid.Column="1">
+                                                <ContentControl Content="{Binding}"
+                                                                ContentTemplate="{StaticResource ChainStopsDotted}"
+                                                                Margin="0,0,0,8"/>
+                                                <ContentControl Content="{Binding}"
+                                                                ContentTemplate="{StaticResource ChainContracts}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- ── STORED CONTRACTS (full-screen overlay; sits behind the HUD like the
+             Route Finder so the HUD's toggle button stays clickable). Lists every
+             stored contract as its own card, reusing the route-cluster card visuals.
+             Sortable; pure display — no clustering, no pin-on-click. ── -->
+        <Border x:Name="ContractsOverlay" Visibility="Collapsed" Background="#F00A1020">
+            <DockPanel Margin="28,24,28,24">
+
+                <!-- Header bar -->
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="★ STORED CONTRACTS"
+                                   FontFamily="Consolas" FontSize="16" FontWeight="Bold"
+                                   Foreground="#FF44FF88"/>
+                        <TextBlock x:Name="ContractsCountText"
+                                   FontFamily="Consolas" FontSize="12"
+                                   Foreground="#FF8899AA"
+                                   Margin="12,0,0,0" VerticalAlignment="Bottom" Padding="0,0,0,2"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- List ⇄ Universe (spatial) view toggle -->
+                        <Button x:Name="ViewToggleBtn" Content="🌌 Universe"
+                                Style="{StaticResource HudButton}"
+                                FontSize="11" Padding="10,5" Margin="0,0,12,0"
+                                ToolTip="Switch between the card list and the spatial 'universe' map of every contract."
+                                Click="ViewToggleBtn_Click"/>
+                        <!-- Sort controls. One select box for now; laid out so more can be
+                             added later for multi-level sorting. Hidden in universe mode. -->
+                        <StackPanel x:Name="ContractSortPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Sort"
+                                       FontFamily="Consolas" FontSize="12" FontWeight="Bold"
+                                       Foreground="#FF8899AA"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="ContractSortCombo"
+                                      Width="190" Margin="0,0,8,0"
+                                      FontFamily="Consolas" FontSize="12"
+                                      Foreground="#FF1A1A1A"
+                                      VerticalContentAlignment="Center"
+                                      DisplayMemberPath="Label"
+                                      ToolTip="How to order the contract cards"
+                                      SelectionChanged="ContractSort_Changed"/>
+                        </StackPanel>
+                        <Button Content="✕ Hide"
+                                Style="{StaticResource HudButtonDanger}"
+                                Click="CloseContracts_Click"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Top"
+                           Text="every stored contract · one card each"
+                           FontFamily="Consolas" FontSize="11"
+                           Foreground="#FF556677"
+                           Margin="0,0,0,12"/>
+
+                <TextBlock x:Name="ContractsEmptyText" DockPanel.Dock="Top"
+                           Text="No contracts stored yet — grab a contract screen (Ctrl+Shift+G)."
+                           FontFamily="Consolas" FontSize="13"
+                           Foreground="#FF8899AA"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Margin="0,0,0,8"/>
+
+                <!-- Body host: the card list OR the universe (spatial) view, toggled. -->
+                <Grid>
+                <!-- Tiled contract cards, scroll vertically if they overflow -->
+                <ScrollViewer x:Name="ContractsCardsScroller"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="ContractsList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:MasonryPanel Columns="2"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <!-- One card per stored contract (a single-contract cluster).
+                                     Same visuals as a Route Finder card, but not clickable
+                                     (this view only displays). -->
+                                <Border Background="#22123A28"
+                                        BorderBrush="#3344FF88"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="14,12"
+                                        Margin="0,0,14,14"
+                                        VerticalAlignment="Top">
+                                    <StackPanel>
+                                        <!-- Cluster header: rank badge + summary + total reward -->
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChainHeader}"/>
+
+                                        <!-- Body: graph on the left, stops + contracts on the right -->
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Grid.Column="0" Content="{Binding}"
+                                                            ContentTemplate="{StaticResource ChainGraph}"
+                                                            Margin="0,0,14,0" VerticalAlignment="Top"/>
+                                            <StackPanel Grid.Column="1">
+                                                <ContentControl Content="{Binding}"
+                                                                ContentTemplate="{StaticResource ChainStopsDotted}"
+                                                                Margin="0,0,0,8"/>
+                                                <ContentControl Content="{Binding}"
+                                                                ContentTemplate="{StaticResource ChainContracts}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- ── UNIVERSE (spatial) VIEW: map on the left, contract list on the
+                     right. Every contract's stops sit at their real star-map positions;
+                     lines + stop rings are the contract's colour. Hovering a list row or
+                     the map geometry floats + glows that contract's layer and highlights
+                     the matching row (shared IsHighlighted). ── -->
+                <Grid x:Name="ContractsUniversePanel" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="320"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Spatial map. Logical canvas is 1100×760 (matches UniverseMap
+                         constants). It's placed top-left and a Scale+Translate transform
+                         fits it (ResetMapView) and zooms it toward the cursor on the
+                         mouse wheel (ContractsMap_Wheel); the Border clips the overflow. -->
+                    <Border x:Name="ContractsMapViewport" Grid.Column="0" Background="#14000000"
+                            BorderBrush="#2244FF88" BorderThickness="1" CornerRadius="6"
+                            ClipToBounds="True" Margin="0,0,12,0"
+                            SizeChanged="ContractsMap_SizeChanged"
+                            MouseWheel="ContractsMap_Wheel"
+                            MouseRightButtonDown="ContractsMap_RightDown"
+                            MouseRightButtonUp="ContractsMap_RightUp"
+                            MouseMove="ContractsMap_MouseMove">
+                            <Grid x:Name="ContractsMapWorld" Width="1100" Height="760"
+                                  HorizontalAlignment="Left" VerticalAlignment="Top"
+                                  RenderTransformOrigin="0,0">
+                                <Grid.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="MapScale" ScaleX="1" ScaleY="1"/>
+                                        <TranslateTransform x:Name="MapTranslate" X="0" Y="0"/>
+                                    </TransformGroup>
+                                </Grid.RenderTransform>
+
+                                <!-- Location labels (one per stop). High ZIndex keeps them
+                                     above every line/ring; IsHitTestVisible=False so they
+                                     never block hover or right-drag panning beneath them. -->
+                                <ItemsControl x:Name="UniverseLabels"
+                                              Panel.ZIndex="30000" IsHitTestVisible="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="{Binding Left}"/>
+                                            <Setter Property="Canvas.Top"  Value="{Binding Top}"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#B00B1018"
+                                                    BorderBrush="#552E5A78" BorderThickness="1"
+                                                    CornerRadius="3" Padding="4,1"
+                                                    Visibility="{Binding IsVisible, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontFamily="Consolas" FontSize="11"
+                                                           Foreground="#FFCDD9E6"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- One overlapping layer per contract -->
+                                <ItemsControl x:Name="UniverseLayers">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><Grid/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Style.Triggers>
+                                                <!-- Float the hovered contract above the rest -->
+                                                <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                    <Setter Property="Panel.ZIndex" Value="10000"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <!-- Background null → only the drawn lines/rings are
+                                                 hit-testable, so empty space doesn't grab hover. -->
+                                            <Grid Background="{x:Null}"
+                                                  MouseEnter="UniverseLayer_MouseEnter"
+                                                  MouseLeave="UniverseLayer_MouseLeave">
+                                                <Grid.Style>
+                                                    <Style TargetType="Grid">
+                                                        <Style.Triggers>
+                                                            <!-- Dim when another contract is focused. Kept very
+                                                                 low so the remaining lines fade to about the same
+                                                                 faintness as the (collapsed) rings. -->
+                                                            <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                                <Setter Property="Opacity" Value="0.06"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                                <Setter Property="Effect">
+                                                                    <Setter.Value>
+                                                                        <DropShadowEffect Color="#FFEAF6FF"
+                                                                                          BlurRadius="26" ShadowDepth="0"
+                                                                                          Opacity="1"/>
+                                                                    </Setter.Value>
+                                                                </Setter>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Grid.Style>
+
+                                                <!-- Legs (lines). Each = a fat transparent hit line
+                                                     under a thin coloured line, so it's easy to hover. -->
+                                                <ItemsControl ItemsSource="{Binding Segments}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Canvas>
+                                                                <Line X1="{Binding X1}" Y1="{Binding Y1}"
+                                                                      X2="{Binding X2}" Y2="{Binding Y2}"
+                                                                      Stroke="Transparent" StrokeThickness="10"/>
+                                                                <Line X1="{Binding X1}" Y1="{Binding Y1}"
+                                                                      X2="{Binding X2}" Y2="{Binding Y2}"
+                                                                      Stroke="{Binding Stroke}" StrokeThickness="2"/>
+                                                            </Canvas>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <!-- Stop rings (outline only → concentric rings at
+                                                     shared stops stay individually hoverable).
+                                                     Hidden while another contract is hovered so a
+                                                     shared stop shows only the focused contract's
+                                                     ring (no overlapping rings to confuse the colour). -->
+                                                <ItemsControl ItemsSource="{Binding Nodes}">
+                                                    <ItemsControl.Style>
+                                                        <Style TargetType="ItemsControl">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ItemsControl.Style>
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemContainerStyle>
+                                                        <Style TargetType="ContentPresenter">
+                                                            <Setter Property="Canvas.Left" Value="{Binding Left}"/>
+                                                            <Setter Property="Canvas.Top"  Value="{Binding Top}"/>
+                                                        </Style>
+                                                    </ItemsControl.ItemContainerStyle>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Ellipse Width="{Binding Diameter}" Height="{Binding Diameter}">
+                                                                <Ellipse.Style>
+                                                                    <Style TargetType="Ellipse">
+                                                                        <!-- Fill must live in the style, not as a local
+                                                                             attribute, or it would override the trigger. -->
+                                                                        <Setter Property="Fill" Value="{x:Null}"/>
+                                                                        <Setter Property="Stroke" Value="{Binding Stroke}"/>
+                                                                        <Setter Property="StrokeThickness" Value="2.5"/>
+                                                                        <Style.Triggers>
+                                                                            <!-- On hover, fill the centre by role
+                                                                                 (Collect/Deliver/Both). The OUTLINE stays
+                                                                                 the contract colour so it matches the
+                                                                                 connecting lines. -->
+                                                                            <DataTrigger Value="True"
+                                                                                Binding="{Binding DataContext.IsHighlighted,
+                                                                                          RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                                                                <Setter Property="Fill" Value="{Binding RoleFill}"/>
+                                                                                <Setter Property="StrokeThickness" Value="3.5"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Ellipse.Style>
+                                                            </Ellipse>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                    </Border>
+
+                    <!-- Contract list (hover a row → highlight its chain on the map) -->
+                    <Border Grid.Column="1" Background="#11000000"
+                            BorderBrush="#2244FF88" BorderThickness="1" CornerRadius="6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="UniverseList" Margin="6">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border MouseEnter="UniverseLayer_MouseEnter"
+                                                MouseLeave="UniverseLayer_MouseLeave"
+                                                CornerRadius="4" Padding="8,5" Margin="0,0,0,4"
+                                                Cursor="Hand">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                            <Setter Property="Opacity" Value="0.4"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                            <Setter Property="Background" Value="#2244FF88"/>
+                                                            <Setter Property="BorderBrush" Value="#5544FF88"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                                           Foreground="{Binding Stroke, Mode=OneWay}"
+                                                           TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding StatsLabel, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="10"
+                                                           Foreground="#FFD8E0EA"/>
+                                                <TextBlock Text="{Binding CommoditiesLabel, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="10"
+                                                           Foreground="{Binding Stroke, Mode=OneWay}" Opacity="0.8"/>
+                                                <TextBlock Text="{Binding LocationsLabel, Mode=OneWay}"
+                                                           FontFamily="Consolas" FontSize="10"
+                                                           Foreground="#FFAAB6C6" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <!-- Draggable HUD panel — anchored top-left -->
+        <Border x:Name="HudPanel"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Margin="20,40,0,0"
+                Background="#CC0A1020"
+                BorderBrush="#554A90D9"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,10"
+                MouseLeftButtonDown="HudPanel_MouseDown"
+                Cursor="SizeAll">
+
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="2" Opacity="0.7"/>
+            </Border.Effect>
+
+            <!-- Global font/size scale: A+/A- in the title bar grows the whole HUD. -->
+            <Border.LayoutTransform>
+                <ScaleTransform x:Name="HudScale" ScaleX="1" ScaleY="1"/>
+            </Border.LayoutTransform>
+
+            <StackPanel MinWidth="400" MaxWidth="500">
+
+                <!-- Title bar (always visible — stays a thin draggable strip when rolled up) -->
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- Roll-up on the far left, away from the close button -->
+                    <Button Grid.Column="0"
+                            x:Name="RollupBtn"
+                            Content="▲"
+                            Style="{StaticResource HudToggle}"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Roll up"
+                            Click="Rollup_Click"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="★ StarBuddy"
+                                   FontFamily="Consolas" FontSize="12" FontWeight="Bold"
+                                   Foreground="#FF4A90D9"/>
+                        <TextBlock x:Name="ContextLabel"
+                                   Text=""
+                                   FontFamily="Consolas" FontSize="10"
+                                   Foreground="#FF667788"
+                                   VerticalAlignment="Bottom" Margin="6,0,0,1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="HelpBtn" Content="?"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,8,0"
+                                ToolTip="How to use StarBuddy"
+                                Click="Help_Click"/>
+                        <Button x:Name="DebugBtn" Content="DBG"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,8,0"
+                                ToolTip="Toggle parse-debug output"
+                                Click="DebugToggle_Click"/>
+                        <Button Content="A-"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,4,0"
+                                ToolTip="Smaller text"
+                                Click="FontDec_Click"/>
+                        <Button Content="A+"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,8,0"
+                                ToolTip="Larger text"
+                                Click="FontInc_Click"/>
+                        <Button Content="✕"
+                                Style="{StaticResource HudButtonDanger}"
+                                Padding="9,3"
+                                ToolTip="Quit StarBuddy"
+                                Click="CloseApp_Click"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Everything below the title bar collapses when the panel is rolled up. -->
+                <StackPanel x:Name="BodyPanel">
+
+                <!-- Current screen state -->
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <TextBlock x:Name="StateIndicator"
+                               Text="●"
+                               FontFamily="Consolas" FontSize="9"
+                               Foreground="#FF556677"
+                               VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="StateText"
+                               Text="Idle"
+                               FontFamily="Consolas" FontSize="9"
+                               Foreground="#FF556677"/>
+                </StackPanel>
+
+                <!-- Status / toast line -->
+                <TextBlock x:Name="StatusText"
+                           Text="Ctrl+Shift+G to grab screen"
+                           FontFamily="Consolas" FontSize="10"
+                           Foreground="#FF8899AA"
+                           Margin="0,0,0,4"/>
+
+                <!-- Current location (read from the MAPS-screen breadcrumb) -->
+                <TextBlock x:Name="LocationText"
+                           FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                           Foreground="#FF66E0CC"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Margin="0,0,0,8"/>
+
+                <!-- ── PINNED ROUTE CHAIN (set by clicking a card in the Route Finder) ── -->
+                <StackPanel x:Name="ChainPanel" Visibility="Collapsed">
+                    <Rectangle Height="1" Fill="#3344FF88" Margin="0,0,0,6"/>
+
+                    <!-- Title + roll-up + remove (X) button, just above the chain -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="★ ROUTE CHAIN"
+                                   FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                   Foreground="#FF44FF88" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" x:Name="ChainToggleBtn" Content="▲"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,4,0" VerticalAlignment="Center"
+                                ToolTip="Roll up chain"
+                                Click="ChainToggle_Click"/>
+                        <Button Grid.Column="2" Content="✕"
+                                Style="{StaticResource HudButtonDanger}"
+                                Padding="8,1" VerticalAlignment="Center"
+                                ToolTip="Remove pinned chain"
+                                Click="ClearChain_Click"/>
+                    </Grid>
+
+                    <!-- The pinned chain: a summary header plus three independently
+                         collapsible subpanels (Map / Stops / Contracts). Each subpanel
+                         keeps its title visible and rolls its body up via a ▲/▼ button. -->
+                    <Border x:Name="ChainContent"
+                            Background="#22123A28"
+                            BorderBrush="#3344FF88"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,8">
+                        <StackPanel>
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChainHeader}"/>
+
+                            <!-- MAP subpanel -->
+                            <Grid Margin="0,6,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="MAP"
+                                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                           Foreground="#FF44FF88" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" x:Name="ChainGraphToggleBtn" Content="▼"
+                                        Style="{StaticResource HudToggle}" VerticalAlignment="Center"
+                                        ToolTip="Roll down" Click="ChainGraphToggle_Click"/>
+                            </Grid>
+                            <ContentControl x:Name="ChainGraphHost" Content="{Binding}"
+                                            ContentTemplate="{StaticResource ChainGraph}"
+                                            HorizontalAlignment="Center"
+                                            Margin="0,0,0,8"
+                                            Visibility="Collapsed"/>
+
+                            <!-- STOPS subpanel -->
+                            <Grid Margin="0,2,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="STOPS — IN VISIT ORDER"
+                                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                           Foreground="#FF44FF88" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" x:Name="ChainStopsToggleBtn" Content="▲"
+                                        Style="{StaticResource HudToggle}" VerticalAlignment="Center"
+                                        ToolTip="Roll up" Click="ChainStopsToggle_Click"/>
+                            </Grid>
+                            <ContentControl x:Name="ChainStopsHost" Content="{Binding}"
+                                            ContentTemplate="{StaticResource ChainStops}"
+                                            Margin="0,0,0,8"/>
+
+                            <!-- CONTRACTS subpanel -->
+                            <Grid Margin="0,2,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="CONTRACTS"
+                                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                           Foreground="#FFFFE066" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" x:Name="ChainContractsToggleBtn" Content="▲"
+                                        Style="{StaticResource HudToggle}" VerticalAlignment="Center"
+                                        ToolTip="Roll up" Click="ChainContractsToggle_Click"/>
+                            </Grid>
+                            <ContentControl x:Name="ChainContractsHost" Content="{Binding}"
+                                            ContentTemplate="{StaticResource ChainContractsEditable}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ── CONTRACT INFO (hidden until populated) ── -->
+                <StackPanel x:Name="ContractPanel" Visibility="Collapsed">
+
+                    <!-- Divider -->
+                    <Rectangle Height="1" Fill="#334A90D9" Margin="0,0,0,8"/>
+
+                    <!-- Header + roll-up toggle + dismiss -->
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="CONTRACT · PARSE DEBUG"
+                                   FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                   Foreground="#FF4A90D9" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" x:Name="ContractToggleBtn" Content="▲"
+                                Style="{StaticResource HudToggle}"
+                                Margin="0,0,4,0" VerticalAlignment="Center"
+                                ToolTip="Roll up contract"
+                                Click="ContractToggle_Click"/>
+                        <Button Grid.Column="2" Content="✕"
+                                Style="{StaticResource HudButtonDanger}"
+                                Padding="8,1" VerticalAlignment="Center"
+                                ToolTip="Dismiss parse output"
+                                Click="DismissContract_Click"/>
+                    </Grid>
+
+                    <StackPanel x:Name="ContractBody">
+
+                    <!-- Category -->
+                    <TextBlock x:Name="CategoryText"
+                               FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                               Foreground="#FF4A90D9"
+                               Margin="0,0,0,2"/>
+
+                    <!-- Seen-before badge -->
+                    <TextBlock x:Name="SeenBeforeText"
+                               FontFamily="Consolas" FontSize="9"
+                               Foreground="#FFFFE066"
+                               Visibility="Collapsed"
+                               Margin="0,0,0,2"/>
+
+                    <!-- Contract title -->
+                    <TextBlock x:Name="TitleText"
+                               FontFamily="Consolas" FontSize="12" FontWeight="Bold"
+                               Foreground="#FFEEEEFF"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,6"/>
+
+                    <!-- Parse warning: which identifiers failed to read (red) -->
+                    <TextBlock x:Name="ParseWarningText"
+                               FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                               Foreground="#FFFF5C5C"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed"
+                               Margin="0,0,0,6"/>
+
+                    <!-- Reward / expiry / faction row -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock x:Name="FactionText"
+                                       FontFamily="Consolas" FontSize="10"
+                                       Foreground="#FF8899AA"/>
+                            <TextBlock x:Name="ExpiryText"
+                                       FontFamily="Consolas" FontSize="10"
+                                       Foreground="#FF667788"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   x:Name="RewardText"
+                                   FontFamily="Consolas" FontSize="13" FontWeight="Bold"
+                                   Foreground="#FFFFE066"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Objectives header -->
+                    <TextBlock Text="OBJECTIVES"
+                               FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                               Foreground="#FF4A90D9"
+                               Margin="0,0,0,4"/>
+
+                    <!-- Objectives list -->
+                    <ItemsControl x:Name="ObjectivesList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Progress indicator: green check if done, dim circle if not -->
+                                    <TextBlock Grid.Column="0"
+                                               FontFamily="Consolas" FontSize="10"
+                                               VerticalAlignment="Top" Margin="0,1,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text"     Value="○"/>
+                                                <Setter Property="Foreground" Value="#FF445566"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsComplete}" Value="True">
+                                                        <Setter Property="Text"       Value="✓"/>
+                                                        <Setter Property="Foreground" Value="#FF44FF88"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <!-- Objective text -->
+                                    <StackPanel Grid.Column="1" Margin="2,0,0,0">
+                                        <TextBlock FontFamily="Consolas" FontSize="10"
+                                                   TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#FFCCDDEE"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsComplete}" Value="True">
+                                                            <Setter Property="Foreground"      Value="#FF445566"/>
+                                                            <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <!-- e.g.  [Deliver]  0/3 SCU Aluminum -->
+                                            <Run Text="{Binding Action}"   Foreground="#FF8899AA"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{Binding Progress}" Foreground="#FFFFE066"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{Binding Unit}"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{Binding Commodity}" FontWeight="Bold"/>
+                                        </TextBlock>
+                                        <!-- Location on its own line, dimmer -->
+                                        <TextBlock Text="{Binding Location}"
+                                                   FontFamily="Consolas" FontSize="9"
+                                                   Foreground="#FF667788"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </StackPanel>
+                    <!-- /ContractBody -->
+                </StackPanel>
+
+                <!-- Divider before controls -->
+                <Rectangle Height="1" Fill="#1A4A90D9" Margin="0,8,0,8"/>
+
+                <!-- Store record counts (always visible) -->
+                <TextBlock x:Name="StoreCountsText"
+                           FontFamily="Consolas" FontSize="9"
+                           Foreground="#FF8899AA"
+                           Margin="0,0,0,6"/>
+
+                <!-- Clear buttons: Stored (seen store), Active (accepted store), or both. -->
+                <WrapPanel Margin="0,0,0,6">
+                    <Button Content="Clear Stored"
+                            Style="{StaticResource HudButtonDanger}"
+                            Margin="0,0,4,4"
+                            ToolTip="Wipe the seen-contracts store"
+                            Click="ClearStored_Click"/>
+                    <Button Content="Clear Active"
+                            Style="{StaticResource HudButtonDanger}"
+                            Margin="0,0,4,4"
+                            ToolTip="Wipe the accepted-contracts store"
+                            Click="ClearActive_Click"/>
+                    <Button Content="Clear All"
+                            Style="{StaticResource HudButtonDanger}"
+                            Margin="0,0,4,4"
+                            ToolTip="Wipe both stores"
+                            Click="ClearAll_Click"/>
+                </WrapPanel>
+
+                <!-- Grab button -->
+                <Button x:Name="GrabBtn"
+                        Content="Grab + Read Screen"
+                        Style="{StaticResource HudButton}"
+                        Click="GrabBtn_Click"/>
+
+                <!-- Cargo capacity preset by ship -->
+                <TextBlock Text="SHIP CAPACITY"
+                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                           Foreground="#FF8899AA" Margin="0,8,0,3"/>
+                <WrapPanel x:Name="ShipButtons">
+                    <Button x:Name="RailenBtn" Content="Railen"  Tag="640"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Iron"    Tag="2204"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Assault" Tag="1440"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="C2"      Tag="624"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Caterpillar" Tag="576"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="HB"      Tag="512"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="HC"      Tag="4608"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="RAFT"    Tag="192"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Taurus"  Tag="174"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="MSR"     Tag="114"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Asgard"  Tag="180"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                    <Button Content="Free"    Tag="120"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4" Click="ShipBtn_Click"/>
+                </WrapPanel>
+                <TextBlock x:Name="ShipCapacityText"
+                           FontFamily="Consolas" FontSize="9"
+                           Foreground="#FF667788" Margin="0,1,0,0"/>
+
+                <!-- Route filters: dock-only, and start-from-current-location.
+                     Toggle, then Regen (in the overlay) to apply — they don't take
+                     effect on their own. -->
+                <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="DockFilterBtn" Content="Loading Docks only"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4"
+                            ToolTip="Keep only routes where every pickup/delivery stop has a Loading Dock. Applies on the next Regen."
+                            Click="DockFilterBtn_Click"/>
+                    <Button x:Name="HereFilterBtn" Content="From here only"
+                            Style="{StaticResource HudButton}" FontSize="10" Padding="9,3"
+                            Margin="0,0,4,4"
+                            ToolTip="Keep only routes that start at your current location (grab the in-game map to set it). Applies on the next Regen."
+                            Click="HereFilterBtn_Click"/>
+                </WrapPanel>
+
+                <!-- Primary actions, one equal-width row:
+                       Find  — open the Route Finder overlay (last cached generation)
+                       Build — plan one service run for the accepted contracts
+                       View  — open the stored-contracts browser (list / universe)
+                       Plan  — open the cargo stowage planner -->
+                <UniformGrid Rows="1" Margin="0,6,0,0">
+                    <Button x:Name="FindRoutesBtn"
+                            Content="Find"
+                            Style="{StaticResource HudButtonGo}"
+                            Margin="0,0,3,0"
+                            ToolTip="Find Routes — open the route overlay and show the last generated set (Regen recomputes)."
+                            Click="FindRoutesBtn_Click"/>
+                    <Button x:Name="ServiceActiveBtn"
+                            Content="Build"
+                            Style="{StaticResource HudButtonGo}"
+                            Margin="3,0,3,0"
+                            ToolTip="Build Route — plan one run that services every accepted contract for the selected ship. Oversized pickups load what fits, deliver, then backtrack to top up once the hold is ≤50% full."
+                            Click="ServiceActiveBtn_Click"/>
+                    <Button x:Name="ViewContractsBtn"
+                            Content="View"
+                            Style="{StaticResource HudButton}"
+                            Margin="3,0,3,0"
+                            ToolTip="View Contracts — browse every stored contract as a card or on the universe map; sortable by distance, stops or cargo."
+                            Click="ViewContractsBtn_Click"/>
+                    <Button x:Name="CargoPlannerBtn"
+                            Content="Plan"
+                            Style="{StaticResource HudButton}"
+                            Margin="3,0,0,0"
+                            ToolTip="Cargo stowage planner"
+                            Click="CargoPlanner_Click"/>
+                </UniformGrid>
+
+                <!-- Browse link + hint -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock>
+                        <Hyperlink x:Name="BrowseLink" Click="BrowseLink_Click" Foreground="#FF445566">
+                            <Run Text="screenshots" FontFamily="Consolas" FontSize="9"/>
+                        </Hyperlink>
+                    </TextBlock>
+                    <TextBlock Text="  ·  Ctrl+Shift+O to hide"
+                               FontFamily="Consolas" FontSize="9"
+                               Foreground="#FF334455"/>
+                </StackPanel>
+
+                </StackPanel>
+                <!-- /BodyPanel -->
+
+            </StackPanel>
+        </Border>
+
+        <!-- ── COMMODITY SCU BREAKDOWN (slides out beside a clicked commodity) ──
+             Shows the commodity's required SCU divided by the standard cargo box
+             sizes (4 / 8 / 16 / 32), so you can see how many boxes of each it is.
+             Width animates 0→full; content is fixed-width and clipped. -->
+        <Border x:Name="CommodityBreakdown"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Width="0"
+                Background="#F00A1020"
+                BorderBrush="#55FFE066"
+                BorderThickness="1"
+                CornerRadius="6"
+                ClipToBounds="True">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="2" Opacity="0.7"/>
+            </Border.Effect>
+            <StackPanel Width="186" Margin="10,8">
+                <!-- Header doubles as a drag grip (move the panel anywhere) -->
+                <Grid Margin="0,0,0,2"
+                      Background="Transparent" Cursor="SizeAll"
+                      MouseLeftButtonDown="CommodityBreakdown_MouseDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CommodityBreakdownTitle" Grid.Column="0"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFFFE066" TextWrapping="Wrap"
+                               VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Content="✕"
+                            Style="{StaticResource HudButtonDanger}"
+                            Padding="7,1" VerticalAlignment="Top" Margin="6,0,0,0"
+                            ToolTip="Close"
+                            Click="CloseCommodityBreakdown_Click"/>
+                </Grid>
+                <TextBlock x:Name="CommodityBreakdownSub"
+                           FontFamily="Consolas" FontSize="9"
+                           Foreground="#FF8899AA" Margin="0,0,0,6"/>
+                <Rectangle Height="1" Fill="#33FFE066" Margin="0,0,0,6"/>
+                <!-- Division rows: ÷N on the left, box count on the right -->
+                <Grid Margin="0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="÷ 4   (4 SCU)"
+                               FontFamily="Consolas" FontSize="10" Foreground="#FFAAB6C6"/>
+                    <TextBlock Grid.Column="1" x:Name="Div4Text"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFEEEEFF"/>
+                </Grid>
+                <Grid Margin="0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="÷ 8   (8 SCU)"
+                               FontFamily="Consolas" FontSize="10" Foreground="#FFAAB6C6"/>
+                    <TextBlock Grid.Column="1" x:Name="Div8Text"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFEEEEFF"/>
+                </Grid>
+                <Grid Margin="0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="÷ 16  (16 SCU)"
+                               FontFamily="Consolas" FontSize="10" Foreground="#FFAAB6C6"/>
+                    <TextBlock Grid.Column="1" x:Name="Div16Text"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFEEEEFF"/>
+                </Grid>
+                <Grid Margin="0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="÷ 32  (32 SCU)"
+                               FontFamily="Consolas" FontSize="10" Foreground="#FFAAB6C6"/>
+                    <TextBlock Grid.Column="1" x:Name="Div32Text"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFEEEEFF"/>
+                </Grid>
+
+                <!-- Best-fit box splits: the full set {32..1}, then dropping the
+                     largest size each step down to {1}. Each is the fewest-box exact
+                     fill under that cap (greedy largest-first is optimal here). -->
+                <Rectangle Height="1" Fill="#33FFE066" Margin="0,6,0,6"/>
+                <TextBlock Text="BOX FITS — BY LARGEST SIZE"
+                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                           Foreground="#FF44FF88" Margin="0,0,0,4"/>
+                <ItemsControl x:Name="BoxFitList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <!-- Cap (≤N) on the left -->
+                                <TextBlock Grid.Column="0" Text="{Binding MaxLabel, Mode=OneWay}"
+                                           FontFamily="Consolas" FontSize="9" FontWeight="Bold"
+                                           Foreground="#FFFFE066" Width="30"
+                                           VerticalAlignment="Top" Margin="0,1,6,0"/>
+                                <!-- Split + box count -->
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding SplitLabel, Mode=OneWay}"
+                                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                               Foreground="#FFEEEEFF" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding CountLabel, Mode=OneWay}"
+                                               FontFamily="Consolas" FontSize="9"
+                                               Foreground="#FF8899AA"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- ── CARGO STOWAGE PLANNER (slides out from the Accepted section) ── -->
+        <Border x:Name="CargoPlanner"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Width="0"
+                Background="#F00A1020"
+                BorderBrush="#55FFE066"
+                BorderThickness="1"
+                CornerRadius="6">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="2" Opacity="0.7"/>
+            </Border.Effect>
+            <DockPanel Margin="10,8" ClipToBounds="True">
+                <!-- Header -->
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="★ CARGO STOWAGE"
+                               FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                               Foreground="#FFFFE066" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" x:Name="StowageCaptureBtn" Content="◉ Capture (10s)"
+                            Style="{StaticResource HudButtonGo}"
+                            FontSize="10" Padding="9,3"
+                            Margin="0,0,4,0" VerticalAlignment="Center"
+                            ToolTip="Hides the overlay for 10s, then captures the hold as this ship's backdrop"
+                            Click="StowageCapture_Click"/>
+                    <Button Grid.Column="2" Content="Clear layout"
+                            Style="{StaticResource HudButtonDanger}"
+                            Margin="0,0,4,0" VerticalAlignment="Center"
+                            ToolTip="Reset all box positions"
+                            Click="ClearCargoLayout_Click"/>
+                    <Button Grid.Column="3" Content="Clear bg"
+                            Style="{StaticResource HudButtonDanger}"
+                            Margin="0,0,4,0" VerticalAlignment="Center"
+                            ToolTip="Remove the captured stowage background"
+                            Click="ClearStowageBg_Click"/>
+                    <Button Grid.Column="4" Content="✕"
+                            Style="{StaticResource HudButtonDanger}"
+                            Padding="8,1" VerticalAlignment="Center"
+                            ToolTip="Close planner"
+                            Click="CargoPlanner_Click"/>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Top"
+                           Text="click a box to drop a copy into the hold · right-click rotates · drag to the bin to remove"
+                           FontFamily="Consolas" FontSize="9"
+                           Foreground="#FF667788" Margin="0,0,0,4"/>
+
+                <!-- All boxes live on one canvas; the shaded band at the top is the
+                     palette (unplaced boxes), the area below is the hold layout. -->
+                <Grid x:Name="CargoArea" ClipToBounds="True">
+                    <!-- Captured screenshot of the in-game cargo hold, used as a
+                         backdrop to lay boxes over (set via Ctrl+Shift+G while open). -->
+                    <Image x:Name="StowageBackground"
+                           Stretch="Uniform" StretchDirection="Both"
+                           VerticalAlignment="Top" HorizontalAlignment="Center"
+                           Visibility="Collapsed" IsHitTestVisible="False"/>
+                    <Border x:Name="PaletteBand"
+                            VerticalAlignment="Top" Height="76"
+                            Background="#22FFE066"
+                            BorderBrush="#33FFE066" BorderThickness="0,0,0,1"/>
+                    <!-- Drop zone: drag a box here to delete it. Sized in code to at
+                         least twice the biggest box. Sits under the boxes so they
+                         drag over it; not hit-testable (the box holds mouse capture). -->
+                    <Border x:Name="DeleteZone"
+                            HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Margin="6,0,0,6" Width="160" Height="96"
+                            Background="#22FF4D4D"
+                            BorderBrush="#88FF4D4D" BorderThickness="1.5"
+                            CornerRadius="6"
+                            IsHitTestVisible="False">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="🗑" FontSize="20"
+                                       Foreground="#CCFF8080"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="Drop to Delete"
+                                       FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                       Foreground="#CCFF8080"
+                                       HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl x:Name="CargoBoxes">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><Canvas/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                <Setter Property="Canvas.Top"  Value="{Binding Y}"/>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <!-- Colour-coded box (width varies with the label);
+                                     destination/amount shown as a tooltip. -->
+                                <Border Width="{Binding BoxWidth, Mode=OneWay}"
+                                        Height="{Binding BoxHeight, Mode=OneWay}"
+                                        CornerRadius="5"
+                                        Background="{Binding ColorBrush, Mode=OneWay}"
+                                        BorderBrush="#66000000" BorderThickness="1"
+                                        Cursor="Hand"
+                                        RenderTransformOrigin="0.5,0.5"
+                                        ToolTip="{Binding DetailLabel, Mode=OneWay}"
+                                        ToolTipService.InitialShowDelay="250"
+                                        MouseLeftButtonDown="CargoBox_MouseDown"
+                                        MouseRightButtonDown="CargoBox_RotateClick">
+                                    <Border.RenderTransform>
+                                        <RotateTransform Angle="{Binding Angle, Mode=OneWay}"/>
+                                    </Border.RenderTransform>
+                                    <TextBlock Text="{Binding ShortLabel, Mode=OneWay}"
+                                               Foreground="{Binding TextBrush, Mode=OneWay}"
+                                               FontFamily="Consolas" FontSize="14" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <!-- ── HELP / USER GUIDE (full-screen overlay, sits on top of everything) ──
+             Content is rendered from the embedded, hand-editable Resources/help.md. -->
+        <Border x:Name="HelpOverlay" Visibility="Collapsed" Background="#F00A1020">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                    Width="680" Margin="0,44,0,44"
+                    Background="#FF0C1726"
+                    BorderBrush="#554A90D9" BorderThickness="1" CornerRadius="8">
+                <Border.Effect>
+                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="3" Opacity="0.7"/>
+                </Border.Effect>
+                <DockPanel>
+                    <!-- Header bar -->
+                    <Border DockPanel.Dock="Top" Background="#FF15263D"
+                            CornerRadius="8,8,0,0" Padding="18,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="★ STARBUDDY HELP"
+                                       FontFamily="Consolas" FontSize="15" FontWeight="Bold"
+                                       Foreground="#FF4A90D9" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="✕ Close"
+                                    Style="{StaticResource HudButtonDanger}"
+                                    Click="CloseHelp_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Rendered manual (built in code-behind from help.md) -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="22,16,22,20">
+                        <StackPanel x:Name="HelpContent"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- ── CONTRACT GRAB VIEWER (full-screen overlay, sits on top of everything) ──
+             Opened from a route-chain contract's picture icon: shows the saved screen
+             grab the contract was parsed from, plus a table of the parsed store values
+             so the user can confirm it read correctly. -->
+        <Border x:Name="GrabViewerOverlay" Visibility="Collapsed" Background="#F00A1020">
+            <DockPanel Margin="28,24,28,24">
+                <!-- Header bar -->
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="GrabViewerTitle" Grid.Column="0"
+                               FontFamily="Consolas" FontSize="16" FontWeight="Bold"
+                               Foreground="#FF8CC0FF" TextWrapping="Wrap"
+                               VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Content="✕ Close"
+                            Style="{StaticResource HudButtonDanger}"
+                            VerticalAlignment="Top"
+                            Click="CloseGrabViewer_Click"/>
+                </Grid>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <!-- The saved grab -->
+                        <Image x:Name="GrabViewerImage" Stretch="Uniform"
+                               StretchDirection="DownOnly"
+                               HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                        <TextBlock x:Name="GrabViewerNoImage"
+                                   Text="No saved grab for this contract."
+                                   FontFamily="Consolas" FontSize="12"
+                                   Foreground="#FFFFAAAA" Margin="0,0,0,12"
+                                   Visibility="Collapsed"/>
+
+                        <!-- Parsed contract-store values -->
+                        <TextBlock Text="PARSED VALUES"
+                                   FontFamily="Consolas" FontSize="11" FontWeight="Bold"
+                                   Foreground="#FFFFE066" Margin="0,0,0,6"/>
+                        <Border Background="#22000000" BorderBrush="#3344FF88"
+                                BorderThickness="1" CornerRadius="6" Padding="14,12">
+                            <StackPanel x:Name="GrabViewerTable"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Full-screen flash on grab -->
+        <Border x:Name="FlashBorder" Background="#FF44FF88" Opacity="0" IsHitTestVisible="False"/>
+    </Grid>
+</Window>
